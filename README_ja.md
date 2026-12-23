@@ -31,8 +31,8 @@ SCR01 に SMS の送受信を取り戻す、最小構成の KernelSU モジュ�
 ## インストール
 
 ```sh
-adb push SCR01-SMS-Receive-v0.1.2.zip /data/local/tmp/
-adb shell "su -c 'ksud module install /data/local/tmp/SCR01-SMS-Receive-v0.1.2.zip'"
+adb push SCR01-SMS-Receive-v0.2.0.zip /data/local/tmp/
+adb shell "su -c 'ksud module install /data/local/tmp/SCR01-SMS-Receive-v0.2.0.zip'"
 adb reboot
 ```
 

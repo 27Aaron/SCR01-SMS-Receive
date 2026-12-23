@@ -1,148 +1,93 @@
 #!/system/bin/sh
 # SCR01 SMS Receive shared helpers. State is data, never shell code.
-MODDIR=${MODDIR:-${0%/*}}
-STATE=/data/adb/scr01_sms_receive_state
-TARGET=/product/overlay/AccentColorCinnamon/AccentColorCinnamonOverlay.apk
-OVERLAY=com.android.theme.color.cinnamon
-APP=org.fossify.messages
-ORIGINAL=7a206d842ad6baa60a22e10df8b154dc92b76e4ee3f5006adfbca9c89e2d8f19
-CANDIDATE=be3101f4bbae894aa86cbe9493e7c110f9d669967a1622e3f5bfc95dd36591cf
+MODDIR=${MODDIR:-${0%/*}}; ROOT=${SCR01_ROOT:-}; STATE=$ROOT/data/adb/scr01_sms_receive_state; PROC=${SCR01_PROC:-$ROOT/proc}
+TARGET=$ROOT/product/overlay/AccentColorCinnamon/AccentColorCinnamonOverlay.apk; PAYLOAD=$MODDIR/payload/AccentColorCinnamonOverlay.apk
+IDMAP=$ROOT/data/resource-cache/product@overlay@AccentColorCinnamon@AccentColorCinnamonOverlay.apk@idmap
+OVERLAY=com.android.theme.color.cinnamon; APP=org.fossify.messages; RULE_TAG=scr01-sms-module-v1
+ORIGINAL=7a206d842ad6baa60a22e10df8b154dc92b76e4ee3f5006adfbca9c89e2d8f19; CANDIDATE=be3101f4bbae894aa86cbe9493e7c110f9d669967a1622e3f5bfc95dd36591cf
 FIRMWARE=KDDI/SCR01_jp_kdi/SCR01:11/RP1A.200720.012/SCR01KDU1AVK2:user/release-keys
-APN_NAME='SCR01 SMS module v1 IMS'
-IMS=content://com.sec.ims.settings/imsswitch
-CARRIERS=content://telephony/carriers
-# Official Fossify Messages release asset from FossifyOrg/Messages.
+APN_NAME='SCR01 SMS module v1 IMS'; IMS=content://com.sec.ims.settings/imsswitch; CARRIERS=content://telephony/carriers
 FOSSIFY_URL=https://github.com/FossifyOrg/Messages/releases/download/1.10.1/messages-25-foss-release.apk
 FOSSIFY_SHA=af81e85e0e5442cf22d9669f43ecc42e39737389cff8fe91fd0ef58dab59703d
-umask 077
-log() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$STATE/run.log"; }
-fail() { printf '%s\n' "$*" >&2; return 1; }
+SURFING_SPECS='iptables:mangle:BOX_LOCAL iptables:nat:CLASH_DNS_LOCAL ip6tables:mangle:BOX_LOCAL ip6tables:mangle:CLASH_DNS_LOCAL'
+CR=$(printf '\r'); LF=$(printf '\n '); LF=${LF% }; umask 077
+log() { mkdir -m 0700 "$STATE" 2>/dev/null; printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$STATE/run.log"; }
+die() { log "$*"; exit 1; }; fail() { printf '%s\n' "$*" >&2; return 1; }
 say() { if command -v ui_print >/dev/null 2>&1; then ui_print "$*"; else printf '%s\n' "$*"; fi; }
-need_tools() {
-    for tool in nsenter sha256sum timeout getprop id cmd pm dumpsys content pidof readlink awk grep cut tr sync mount umount flock chcon cp chmod rm mkdir; do
-        command -v "$tool" >/dev/null 2>&1 || { fail "Missing tool: $tool"; return 1; }
-    done
-}
-run() { timeout -k 1s 15s "$@"; }
-provider() {
-    provider_output=$(run content "$@" 2>&1) || { fail "$provider_output"; return 1; }
-    printf '%s\n' "$provider_output" | grep -Eq 'Error|Exception' && return 1
-    printf '%s\n' "$provider_output"
-}
-put() { printf '%s\n' "$2" > "$STATE/$1.new" && sync && mv "$STATE/$1.new" "$STATE/$1" && sync; }
-mark() { put "$1" 1; }
-get() { [ -f "$STATE/$1" ] && tr -d '\r\n' < "$STATE/$1"; }
-hash() { sha256sum "$1" | cut -d' ' -f 1; }
-view_hash() { run nsenter -t "$1" -m -- sha256sum "$TARGET" 2>/dev/null | cut -d' ' -f 1; }
-ns() { readlink "/proc/$1/ns/mnt"; }
+run() { timeout -k 1s 15s "$@"; }; module_on() { [ ! -e "$MODDIR/disable" ] && [ ! -e "$MODDIR/remove" ]; }
+need_tools() { for t in nsenter sha256sum timeout getprop id cmd pm dumpsys content pidof readlink ls awk grep sync mount umount flock chcon chmod rm mkdir; do command -v "$t" >/dev/null 2>&1 || { fail "Missing tool: $t"; return 1; }; done; }
+wait_for() { wf_n=$1; wf_s=${WAIT_TICK:-$2}; shift 2; while ! "$@"; do wf_n=$((wf_n - 1)); [ "$wf_n" -gt 0 ] || return 1; sleep "$wf_s" 2>/dev/null || sleep 1; done; }
+provider() { p_out=$(run content "$@" 2>&1) || { fail "$p_out"; return 1; }; printf '%s\n' "$p_out" | grep -Eq '(^|[[:space:]])(Error[:[:space:]]|.*Exception[:[:space:]])' && return 1 || printf '%s\n' "$p_out"; }
+put() { printf '%s\n' "$2" > "$STATE/$1.new" && mv "$STATE/$1.new" "$STATE/$1"; }
+get() { [ -f "$STATE/$1" ] || return 0; v=; IFS= read -r v < "$STATE/$1" || true; printf '%s' "${v%"$CR"}"; }
+boot_id() { [ -f "$PROC/sys/kernel/random/boot_id" ] && IFS= read -r v < "$PROC/sys/kernel/random/boot_id" && printf '%s' "${v%"$CR"}"; }
+hash() { h=$(sha256sum "$1" 2>/dev/null) && [ -n "$h" ] && printf '%s\n' "${h%%[[:space:]]*}"; }
+view_hash() { h=$(run nsenter -t "$1" -m -- sha256sum "$TARGET" 2>/dev/null) && [ -n "$h" ] && printf '%s\n' "${h%%[[:space:]]*}"; }
 firmware_guard() { [ "$(id -u)" = 0 ] && [ "$(getprop ro.build.fingerprint)" = "$FIRMWARE" ]; }
-lock() {
-    exec 9> /data/adb/.scr01_sms_receive.lock || return 1
-    flock -n 9 || { fail 'Another module transaction is running'; return 1; }
-}
-# Samsung Android 11 dumpsys role parsing. Absent role or empty holders both
-# count as null (a fresh registry has no SMS role name at all); any other
-# holder is refused rather than replaced.
+lock() { exec 9> "$ROOT/data/adb/.scr01_sms_receive.lock" && flock -n 9 || { fail 'Another module transaction is running'; return 1; }; }
 role() {
-    run dumpsys role | awk '
-    /user_id=|userId=/ { user=($0 ~ /(user_id|userId)=0([^0-9]|$)/); active=0 }
-    user && /name=android.app.role.SMS([^A-Za-z.]|$)/ {active=1; found++}
-    user && active && /holders=/ {sub(/^.*holders=/, ""); gsub(/\[/, ""); gsub(/\]/, ""); gsub(/[{}[:space:]]/, ""); value=$0; active=0}
-    END {if(found>1) exit 1; if(value=="") print "null"; else if(value=="org.fossify.messages") print value; else exit 1}'
+    out=$(run dumpsys role) && printf '%s\n' "$out" | awk -v app="$APP" '
+    /user_id=|userId=/ { if(a) b=1; u=($0~/(user_id|userId)=0([^0-9]|$)/); u0=u0||u; a=0 }
+    u && /name=/ { if(a) b=1; if($0~/name=android\.app\.role\.SMS([^A-Za-z0-9_.]|$)/){a=1; n++} }
+    u && a && /holders=/ { sub(/^.*holders=/,""); gsub(/[\[\]{}[:space:]]/,""); v=$0; a=0 }
+    END { if(!u0||b||a||n>1) exit 1; if(v=="") print "null"; else if(v==app) print v; else exit 1 }'
 }
-app_enabled() {
-    run dumpsys package "$APP" | awk '/User 0:/ {for(i=1;i<=NF;i++) if($i ~ /^enabled=[0-4]$/) {sub(/^enabled=/,"",$i); print $i; found++}} END {if(found!=1) exit 1}'
-}
+app_enabled() { out=$(run dumpsys package "$APP") && printf '%s\n' "$out" | awk '/User 0:/{for(i=1;i<=NF;i++)if($i~/^enabled=[0-4]$/){print substr($i,9);n++}}END{if(n!=1)exit 1}'; }
 switch_value() {
-    provider query --uri "$IMS" | awk -v key="$1" '
-    {n=split($0, fields, ", "); name=""; enabled=""; for(i=1;i<=n;i++){if(fields[i] ~ /name=/){name=fields[i]; sub(/^.*name=/,"",name)} if(fields[i] ~ /^enabled=/){enabled=fields[i]; sub(/^enabled=/,"",enabled)}} if(name==key && enabled ~ /^[01]$/){print enabled; found++}}
-    END {if(found!=1) exit 1}'
+    out=$(provider query --uri "$IMS") && printf '%s\n' "$out" | awk -v k="$1" '
+    { sub(/^Row: [0-9]+ /,""); m=split($0,f,", "); nm=""; en=""; for(i=1;i<=m;i++) if(f[i]~/^name=/) nm=substr(f[i],6); else if(f[i]~/^enabled=/) en=substr(f[i],9)
+      if(nm==k && en~/^[01]$/){print en; n++} } END{if(n!=1)exit 1}'
 }
-preferred() { provider query --uri "$CARRIERS/preferapn" --projection _id:name:apn:numeric; }
-# The owned IMS APN follows whichever SIM numeric was journaled at insert time.
-apn_rows() { provider query --uri "$CARRIERS" --projection _id:name:apn:type:numeric:protocol:roaming_protocol:carrier_enabled --where "name='$APN_NAME'"; }
-apn_id() {
-    owned_numeric=$(get apn_numeric)
-    [ -n "$owned_numeric" ] || return 1
-    apn_rows | awk -v name="$APN_NAME" -v numeric="$owned_numeric" 'index($0,"name="name", apn=ims, type=ims, numeric="numeric", protocol=IPV4V6, roaming_protocol=IPV4V6, carrier_enabled=1") {sub(/^.*_id=/,""); sub(/,.*/,""); if($0 ~ /^[0-9]+$/){print; found++}} END {if(found!=1) exit 1}'
-}
-resource_true() {
-    [ "$(run cmd overlay lookup android android:bool/config_sms_capable | tr -d '\r')" = true ] &&
-    [ "$(run cmd overlay lookup com.android.phone android:bool/config_sms_capable | tr -d '\r')" = true ]
-}
-phone_capable() { run dumpsys phone | grep -Eq 'isSmsCapable[=:][[:space:]]*true'; }
-# Surfing's TPROXY path does not honor tun.exclude-package. IMS registration
-# runs as system UID 1000, so it is caught by the four local proxy/DNS chains.
-# Surfing rebuilds those chains whenever it restarts, which drops a one-shot
-# insert; re-assert them whenever the chains exist. The comment is the
-# ownership tag rollback matches. Bypasses every flow owned by UID 1000, not
-# only IMS, and only while Surfing's chains are present.
-RULE_TAG=scr01-sms-module-v1
-surfing_chains() { printf '%s\n' 'iptables mangle BOX_LOCAL' 'iptables nat CLASH_DNS_LOCAL' 'ip6tables mangle BOX_LOCAL' 'ip6tables mangle CLASH_DNS_LOCAL'; }
-# Present only when the module is installed and not switched off. A disable
-# file means the user turned it off, so its chains are not ours to touch.
-surfing_present() {
-    [ -f /data/adb/modules/Surfing/module.prop ] && [ ! -f /data/adb/modules/Surfing/disable ] && [ ! -f /data/adb/modules/Surfing/remove ]
-}
-ensure_surfing_bypass() {
-    surfing_present || { log 'Surfing not installed or disabled; bypass not applied'; return 0; }
-    surfing_chains | while read -r tool table chain; do
-        "$tool" -w 5 -t "$table" -S "$chain" >/dev/null 2>&1 || continue
-        "$tool" -w 5 -t "$table" -C "$chain" -m owner --uid-owner 1000 -m comment --comment "$RULE_TAG" -j RETURN >/dev/null 2>&1 && continue
-        "$tool" -w 5 -t "$table" -I "$chain" 1 -m owner --uid-owner 1000 -m comment --comment "$RULE_TAG" -j RETURN >/dev/null 2>&1 ||
-            { log "Surfing bypass insert failed: $tool $table $chain"; continue; }
-        log "Surfing bypass inserted: $tool $table $chain"
-    done
-}
-# Surfing tears its chains down and rebuilds them on every service restart, so
-# a rule inserted once at boot is gone the next time the user toggles it.
-# Watch the chains and put the rule back; stop when Surfing is gone or off.
-# Started from boot, not from apply, so it keeps running on boots where apply
-# exits early.
-watch_surfing_bypass() {
-    surfing_present || return 0
-    trap 'exit 0' TERM INT
-    while surfing_present; do
-        ensure_surfing_bypass
-        sleep 5
-    done
-    log 'Surfing bypass watch stopped'
-}
-drop_surfing_bypass() {
-    surfing_chains | while read -r tool table chain; do
-        while "$tool" -w 5 -t "$table" -D "$chain" -m owner --uid-owner 1000 -m comment --comment "$RULE_TAG" -j RETURN >/dev/null 2>&1; do :; done
-    done
-}
-# init plus the runtime processes that must see the candidate. The permission
-# controller entry is optional: when absent it is spawned later by the role
-# bootstrap and inherits the candidate view from zygote.
+preferred() { provider query --uri "$CARRIERS/preferapn" --projection _id:name:apn:numeric; }; apn_rows() { provider query --uri "$CARRIERS" --projection _id:name:apn:type:numeric --where "name='$APN_NAME'"; }
+resource_true() { v1=$(run cmd overlay lookup android android:bool/config_sms_capable) && [ "${v1%"$CR"}" = true ] && v2=$(run cmd overlay lookup com.android.phone android:bool/config_sms_capable) && [ "${v2%"$CR"}" = true ]; }
+phone_capable() { out=$(run dumpsys phone) && printf '%s\n' "$out" | grep -Eq 'isSmsCapable[=:][[:space:]]*true'; }
 watched_pids() {
-    printf '1\n'
-    for process in system_server zygote64 zygote com.android.phone; do
-        pids=$(pidof "$process" 2>/dev/null || true)
-        case "$process" in system_server|com.android.phone) [ -n "$pids" ] || return 1;; esac
-        for pid in $pids; do case "$pid" in ''|*[!0-9]*) return 1;; *) printf '%s\n' "$pid";; esac; done
-    done
-    for pid in $(pidof com.google.android.permissioncontroller 2>/dev/null || true); do printf '%s\n' "$pid"; done
+    printf '1\n'; for p in system_server zygote64 zygote com.android.phone com.google.android.permissioncontroller; do
+        pids=$(pidof "$p" 2>/dev/null || true); case "$p:$pids" in system_server:|com.android.phone:) return 1;; esac
+        for pid in $pids; do case "$pid" in ''|*[!0-9]*) return 1;; *) printf '%s\n' "$pid";; esac; done; done
 }
-# Fetch the official Fossify release only while the package is absent; an
-# installed copy is never replaced, downgraded or touched.
+lift_overlay() {
+    chmod 0644 "$PAYLOAD" && chcon u:object_r:vendor_overlay_file:s0 "$PAYLOAD" && pids=$(watched_pids) || return 1
+    bound_ns=; changed=0
+    for pid in $pids; do
+        id=$(readlink "$PROC/$pid/ns/mnt" 2>/dev/null || true); [ -n "$id" ] && case " $bound_ns " in *" $id "*) continue;; esac
+        case "$(view_hash "$pid")" in "$CANDIDATE") ;;
+            "$ORIGINAL") nsenter -t "$pid" -m -- mount -o bind "$PAYLOAD" "$TARGET" && [ "$(view_hash "$pid")" = "$CANDIDATE" ] || return 1; changed=1;;
+            *) return 1;; esac
+        [ -n "$id" ] && bound_ns="$bound_ns $id"
+    done
+    [ "$changed" = 0 ] && resource_true && return 0
+    k=0; i=0; while ipids=$(pidof idmap2d 2>/dev/null) && [ -n "$ipids" ] && [ "$i" -lt 5 ]; do kill $ipids 2>/dev/null; k=1; sleep "${WAIT_TICK:-1}"; i=$((i + 1)); done
+    [ "$k" = 1 ] && sleep "${WAIT_TICK:-1}"; rm -f "$IDMAP"; run cmd overlay disable --user 0 "$OVERLAY" >/dev/null 2>&1
+    run cmd overlay enable --user 0 "$OVERLAY" >/dev/null && run cmd overlay dump "$OVERLAY" | grep -q 'STATE_ENABLED' && wait_for 15 0.2 resource_true
+}
+surfing_installed() { d=$ROOT/data/adb/modules/Surfing; [ -f "$d/module.prop" ] && [ ! -f "$d/remove" ]; }
+surfing_present() { surfing_installed && [ ! -f "$ROOT/data/adb/modules/Surfing/disable" ]; }
+surfing_rule() { "$1" -w 5 -t "$2" "$4" "$3" ${5:+$5} -m owner --uid-owner 1000 -m comment --comment "$RULE_TAG" -j RETURN >/dev/null 2>&1; }
+surfing_op() {
+    ( exec 8> "$ROOT/data/adb/.scr01_sms_surf.lock" && flock 8 || exit 1
+      for s in $SURFING_SPECS; do t=${s%%:*}; r=${s#*:}; tb=${r%:*}; c=${r#*:}
+          if [ "$1" = drop ]; then while surfing_rule "$t" "$tb" "$c" -D; do :; done
+          elif surfing_present && ! surfing_rule "$t" "$tb" "$c" -C && "$t" -w 5 -t "$tb" -S "$c" >/dev/null 2>&1; then
+              surfing_rule "$t" "$tb" "$c" -I 1 && log "Surfing bypass inserted: $t $tb $c" || log "Surfing bypass insert failed: $t $tb $c"; fi
+      done )
+}
+ensure_surfing_bypass() { if surfing_present; then surfing_op add; elif [ "${1:-}" != quiet ]; then log 'Surfing not installed or disabled; bypass not applied'; fi; }; drop_surfing_bypass() { surfing_op drop; }
+watch_surfing_bypass() {
+    firmware_guard && need_tools && surfing_installed && exec 7> "$ROOT/data/adb/.scr01_sms_watch.lock" && flock -n 7 && wb=$(boot_id) || return 0
+    trap 'exit 0' TERM INT
+    while module_on && surfing_installed && [ "$(get rollback_boot)" != "$wb" ]; do
+        surfing_present && [ "$(get rollback_boot)" != "$wb" ] && ensure_surfing_bypass quiet || true
+        sleep "${SURFING_POLL_SEC:-5}"; done; log 'Surfing bypass watch stopped'
+}
+pkg_apk() { out=$(run pm path "$APP" 2>/dev/null) && case "$out" in package:*) v=${out#package:}; v=${v%%"$LF"*}; printf '%s\n' "${v%"$CR"}";; *) return 1;; esac; }
 ensure_fossify() {
-    run pm path "$APP" 2>/dev/null | grep -q '^package:' && return 0
-    busybox=/data/adb/ksu/bin/busybox
-    staged=/data/local/tmp/scr01-fossify-messages.apk
-    say "Fossify Messages absent; fetching $FOSSIFY_URL"
-    rm -f "$staged"
-    "$busybox" wget -q -O "$staged" "$FOSSIFY_URL" 2>/dev/null || wget -q -O "$staged" "$FOSSIFY_URL" 2>/dev/null || {
-        rm -f "$staged"; say 'Download failed; install Fossify Messages manually from the URL above and reboot'; return 1; }
+    pkg_apk >/dev/null && return 0
+    staged=$ROOT/data/local/tmp/scr01-fossify-messages.apk; say "Fossify Messages absent; fetching $FOSSIFY_URL"; rm -f "$staged"
+    ("${KSU_BUSYBOX:-$ROOT/data/adb/ksu/bin/busybox}" wget -q -O "$staged" "$FOSSIFY_URL" 2>/dev/null || wget -q -O "$staged" "$FOSSIFY_URL" 2>/dev/null) &&
+        [ -f "$staged" ] && [ ! -L "$staged" ] || { rm -f "$staged"; say 'Download failed; install Fossify Messages manually and reboot'; return 1; }
     [ "$(hash "$staged")" = "$FOSSIFY_SHA" ] || { rm -f "$staged"; say 'Downloaded Fossify APK hash mismatch'; return 1; }
-    output=$(timeout -k 5s 180s pm install -r --user 0 "$staged" 2>&1)
-    status=$?
-    rm -f "$staged"
-    if [ "$status" = 0 ] && printf '%s\n' "$output" | grep -q 'Success' && run pm path "$APP" 2>/dev/null | grep -q '^package:'; then
-        say 'Fossify Messages installed from the official release'
-        return 0
-    fi
-    say "Fossify install failed: $output"
-    return 1
+    out=$(timeout -k 5s 180s pm install -r --user 0 "$staged" 2>&1); rc=$?; rm -f "$staged"
+    [ "$rc" = 0 ] && apk=$(pkg_apk) && case "$out" in *Success*) true;; *) false;; esac && [ "$(hash "$apk")" = "$FOSSIFY_SHA" ] && { say 'Fossify Messages installed from the official release'; return 0; }
+    pkg_apk >/dev/null && run pm uninstall "$APP" >/dev/null 2>&1; say "Fossify install failed: $out"; return 1
 }
