@@ -24,8 +24,8 @@ done
 want_en=$(get enabled); [ -n "$want_en" ] || want_en=0
 restore_en() { case "$want_en" in 0) run pm default-state --user 0 "$APP";; 1) run pm enable --user 0 "$APP";; esac >/dev/null 2>&1; }
 if [ -f "$STATE/role_changed" ]; then
-    [ "$(role 2>/dev/null):$(get role)" = "$APP:null" ] && { run pm disable-user --user 0 "$APP" >/dev/null 2>&1; restore_en; }
-    role_ok() { [ "$(role 2>/dev/null)" = "$(get role)" ]; }; wait_for 10 0.3 role_ok && rm -f "$STATE/role_changed" || errors=1
+    role_ok() { [ "$(role 2>/dev/null)" = "$(get role)" ]; }; [ "$(role 2>/dev/null):$(get role)" = "$APP:null" ] && { run pm disable-user --user 0 "$APP" >/dev/null 2>&1; wait_for 10 0.3 role_ok || true; restore_en; }
+    wait_for 10 0.3 role_ok && rm -f "$STATE/role_changed" || errors=1
 fi
 cur_en=$(app_enabled 2>/dev/null) || cur_en=unknown
 [ "$cur_en" != unknown ] && [ "$cur_en" != "$want_en" ] && { restore_en; [ "$(app_enabled 2>/dev/null)" = "$want_en" ] || errors=1; }

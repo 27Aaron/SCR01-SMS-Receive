@@ -10,10 +10,12 @@ if [ "$(get active_boot)" = "$boot" ] && [ "$(get transaction)" = committed ] &&
 fi
 boot_ready() {
     module_on || exit 0; [ "$(getprop sys.boot_completed):$(getprop gsm.sim.state)" = 1:LOADED ] || return 1
-    s=$(run dumpsys activity services com.scr01.scroot) || exit 1; ! printf '%s\n' "$s" | grep -Eq 'ServiceRecord.*(AutoRootService|ManualFlowGuardService)'
+    s=$(run dumpsys activity services com.scr01.scroot) || return 1; ! printf '%s\n' "$s" | grep -Eq 'ServiceRecord.*(AutoRootService|ManualFlowGuardService)'
 }
+read_role() { cur_role=$(role 2>/dev/null); rr=$?; [ "$rr" = 0 ] || [ "$rr" = 2 ]; }
+check_role() { wait_for 5 1 read_role; [ "$rr" = 0 ] || { [ "$rr" = 2 ] && die 'Another package holds the SMS role' || die 'Cannot read SMS role state'; }; }
 wait_for 90 2 boot_ready || die 'Readiness wait failed'; ensure_fossify || die 'Fossify Messages unavailable'
-cur_role=$(role 2>/dev/null) || die 'Another package holds the SMS role'
+check_role
 cur_en=$(app_enabled) && [ "$cur_en" != 2 ] || { [ "${cur_en:-}" = 2 ] && die 'Fossify is disabled by the user; enable it first' || die 'Cannot read Fossify enabled state'; }
 if [ ! -f "$STATE/installed" ]; then
     b_volte=$(switch_value volte 2>/dev/null) || b_volte=unknown; b_smsip=$(switch_value smsip 2>/dev/null) || b_smsip=unknown
@@ -25,7 +27,7 @@ sim=$(getprop gsm.sim.operator.numeric)
 case "$sim" in [0-9][0-9][0-9][0-9][0-9]|[0-9][0-9][0-9][0-9][0-9][0-9]) owned=$(get apn_numeric); [ -z "$owned" ] || [ "$owned" = "$sim" ] || die 'SIM changed since the owned APN insert; run rollback.sh first';;
     *) log "No well-formed SIM numeric ('$sim'); IMS APN skipped"; sim=;; esac
 lift_overlay || { sleep "${WAIT_TICK:-3}" 2>/dev/null || sleep 3; lift_overlay; } || die 'Overlay enable or resource lookup failed'
-cur_role=$(role 2>/dev/null) || die 'Another package holds the SMS role'
+check_role
 if [ "$cur_role" != "$APP" ]; then
     role_ok() { [ "$(role 2>/dev/null)" = "$APP" ]; }
     run pm disable-user --user 0 "$APP" >/dev/null 2>&1; run pm enable --user 0 "$APP" >/dev/null 2>&1

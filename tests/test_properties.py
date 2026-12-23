@@ -458,8 +458,56 @@ def test_prop_inv07_role_parser_fuzzing(
         elif not dumpsys_fails and include_user0 and sms_state in ("fossify", "braced_fossify"):
             assert res.returncode == 0
             assert res.stdout.strip() == APP
+        elif not dumpsys_fails and include_user0 and sms_state == "foreign":
+            assert res.returncode == 2
         else:
-            assert res.returncode != 0
+            assert res.returncode == 1
+
+
+def test_prop_busybox_posix_ere_no_escaped_brackets_in_charclass() -> None:
+    """Strict POSIX ERE (BusyBox/musl awk under KernelSU ASH_STANDALONE=1) treats `\\` literally inside `[...]`.
+
+    Forbid `[...\\]...]` / `[...\\[...]` patterns across all module shell scripts so `ASH_STANDALONE=1` never hits
+    `awk: bad regex ... repetition-operator operand invalid`.
+    """
+    for sh in ("common.sh", "apply.sh", "rollback.sh", "customize.sh", "boot-completed.sh", "uninstall.sh"):
+        txt = (REPO_ROOT / sh).read_text()
+        assert not re.search(r"\[[^\n\]]*\\[\[\]]", txt), f"Non-POSIX escaped bracket inside [...] in {sh}"
+
+
+@settings(**SHELL_SETTINGS)
+@given(
+    role_fails=st.integers(min_value=0, max_value=7),
+    scroot_fails=st.integers(min_value=0, max_value=4),
+    foreign_holder=st.booleans(),
+)
+def test_prop_transient_boot_dumpsys_timeouts_recover_without_false_foreign_role(
+    role_fails: int,
+    scroot_fails: int,
+    foreign_holder: bool,
+) -> None:
+    """Transient boot-time `dumpsys` timeouts retry cleanly; persistent failures never misreport a foreign SMS role."""
+    with AndroidSim() as sim:
+        (sim.sim / "dumpsys_role_fail_until").write_text(f"{role_fails}\n")
+        (sim.sim / "dumpsys_scroot_fail_until").write_text(f"{scroot_fails}\n")
+        if foreign_holder:
+            (sim.sim / "role_holder").write_text("com.google.android.apps.messaging\n")
+
+        res = sim.run_script("apply.sh")
+        log_text = (sim.state / "run.log").read_text()
+        if role_fails >= 5:
+            assert res.returncode == 1
+            assert "Cannot read SMS role state" in log_text
+            assert "Another package holds the SMS role" not in log_text
+            assert (sim.sim / "overlay_state").read_text().strip() == "STATE_DISABLED"
+        elif foreign_holder:
+            assert res.returncode == 1
+            assert "Another package holds the SMS role" in log_text
+            assert (sim.sim / "overlay_state").read_text().strip() == "STATE_DISABLED"
+            assert int((sim.sim / "role_polls").read_text().strip()) == role_fails + 1
+        else:
+            assert res.returncode == 0, log_text
+            assert "Active: capability true, role=org.fossify.messages" in log_text
 
 
 @settings(**PARSER_SETTINGS)

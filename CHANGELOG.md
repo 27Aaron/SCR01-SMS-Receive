@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-23
+
+### 🐛 Fixed
+- Fix BusyBox `awk` regex failure under KernelSU's `ASH_STANDALONE=1` boot environment that aborted boot-time activation with a false `Another package holds the SMS role` error.
+- Distinguish genuine foreign SMS role holders from transient `dumpsys` errors and retry transient boot-time `dumpsys` timeouts during readiness and role checks.
+- Close module lock descriptors before spawning `timeout` children so BusyBox `timeout` does not hold the transaction lock briefly after exit.
+- Wait for `RoleManagerService` to clear the SMS role between disabling and restoring Fossify during rollback, avoiding a package-change coalescing race.
+
 ## [0.2.1] - 2026-12-23
 
 ### 🐛 Fixed
@@ -41,7 +49,8 @@
 - Configure a SIM-following IMS APN and enable VoLTE/SMSoIP switches on a best-effort basis.
 - Journal runtime state changes for full rollback (`rollback.sh`) and clean uninstallation.
 
-[Unreleased]: https://github.com/27Aaron/SCR01-SMS-Receive/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/27Aaron/SCR01-SMS-Receive/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/27Aaron/SCR01-SMS-Receive/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/27Aaron/SCR01-SMS-Receive/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/27Aaron/SCR01-SMS-Receive/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/27Aaron/SCR01-SMS-Receive/compare/v0.1.1...v0.1.2

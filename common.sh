@@ -14,7 +14,7 @@ CR=$(printf '\r'); LF=$(printf '\n '); LF=${LF% }; umask 077
 log() { mkdir -m 0700 "$STATE" 2>/dev/null; printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$STATE/run.log"; }
 die() { log "$*"; exit 1; }; fail() { printf '%s\n' "$*" >&2; return 1; }
 say() { if command -v ui_print >/dev/null 2>&1; then ui_print "$*"; else printf '%s\n' "$*"; fi; }
-run() { timeout -k 1s 15s "$@"; }; module_on() { [ ! -e "$MODDIR/disable" ] && [ ! -e "$MODDIR/remove" ]; }
+run() { timeout -k 1s 15s "$@" 7>&- 8>&- 9>&-; }; module_on() { [ ! -e "$MODDIR/disable" ] && [ ! -e "$MODDIR/remove" ]; }
 need_tools() { for t in nsenter sha256sum timeout getprop id cmd pm dumpsys content pidof readlink ls awk grep sync mount umount flock chcon chmod rm mkdir; do command -v "$t" >/dev/null 2>&1 || { fail "Missing tool: $t"; return 1; }; done; }
 wait_for() { wf_n=$1; wf_s=${WAIT_TICK:-$2}; shift 2; while ! "$@"; do wf_n=$((wf_n - 1)); [ "$wf_n" -gt 0 ] || return 1; sleep "$wf_s" 2>/dev/null || sleep 1; done; }
 provider() { p_out=$(run content "$@" 2>&1) || { fail "$p_out"; return 1; }; printf '%s\n' "$p_out" | grep -Eq '(^|[[:space:]])(Error[:[:space:]]|.*Exception[:[:space:]])' && return 1 || printf '%s\n' "$p_out"; }
@@ -26,12 +26,12 @@ view_hash() { h=$(run nsenter -t "$1" -m -- sha256sum "$TARGET" 2>/dev/null) && 
 firmware_guard() { [ "$(id -u)" = 0 ] && [ "$(getprop ro.build.fingerprint)" = "$FIRMWARE" ]; }
 lock() { exec 9> "$ROOT/data/adb/.scr01_sms_receive.lock" && flock -n 9 || { fail 'Another module transaction is running'; return 1; }; }
 role() {
-    out=$(run dumpsys role) && printf '%s\n' "$out" | awk -v app="$APP" '
+    out=$(run dumpsys role) || return 1; printf '%s\n' "$out" | awk -v app="$APP" '
     /user_id=|userId=/ { if(a) b=1; u=($0~/(user_id|userId)=0([^0-9]|$)/); u0=u0||u; a=0 }
     u && /name=/ { if(a) b=1; if($0~/name=android\.app\.role\.SMS([^A-Za-z0-9_.]|$)/){a=1; n++} }
-    u && a && /holders=/ { sub(/^.*holders=/,""); gsub(/[\[\]{}[:space:]]/,""); v=$0; a=0 }
+    u && a && /holders=/ { sub(/^.*holders=/,""); gsub(/[][{}[:space:]]/,""); v=$0; a=0 }
     u && a && /^[[:space:]]*\}/ { a=0 }
-    END { if(!u0||b||a||n>1) exit 1; if(v=="") print "null"; else if(v==app) print v; else exit 1 }'
+    END { if(!u0||b||a||n>1) exit 1; if(v=="") print "null"; else if(v==app) print v; else exit 2 }'
 }
 app_enabled() { out=$(run dumpsys package "$APP") && printf '%s\n' "$out" | awk '/User 0:/{for(i=1;i<=NF;i++)if($i~/^enabled=[0-4]$/){print substr($i,9);n++}}END{if(n!=1)exit 1}'; }
 switch_value() {
@@ -88,7 +88,7 @@ ensure_fossify() {
     ("${KSU_BUSYBOX:-$ROOT/data/adb/ksu/bin/busybox}" wget -q -O "$staged" "$FOSSIFY_URL" 2>/dev/null || wget -q -O "$staged" "$FOSSIFY_URL" 2>/dev/null) &&
         [ -f "$staged" ] && [ ! -L "$staged" ] || { rm -f "$staged"; say 'Download failed; install Fossify Messages manually and reboot'; return 1; }
     [ "$(hash "$staged")" = "$FOSSIFY_SHA" ] || { rm -f "$staged"; say 'Downloaded Fossify APK hash mismatch'; return 1; }
-    out=$(timeout -k 5s 180s pm install -r --user 0 "$staged" 2>&1); rc=$?; rm -f "$staged"
+    out=$(timeout -k 5s 180s pm install -r --user 0 "$staged" 7>&- 8>&- 9>&- 2>&1); rc=$?; rm -f "$staged"
     [ "$rc" = 0 ] && apk=$(pkg_apk) && case "$out" in *Success*) true;; *) false;; esac && [ "$(hash "$apk")" = "$FOSSIFY_SHA" ] && { say 'Fossify Messages installed from the official release'; return 0; }
     pkg_apk >/dev/null && run pm uninstall "$APP" >/dev/null 2>&1; say "Fossify install failed: $out"; return 1
 }

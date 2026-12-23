@@ -369,7 +369,8 @@ case "$op" in
         echo "Success";;
     disable-user)
         echo 1 >> "$SIM_DIR/pm_state_mutations"
-        echo 3 > "$SIM_DIR/app_enabled";;
+        echo 3 > "$SIM_DIR/app_enabled"
+        [ "$("$SIM_BIN/cmd" overlay lookup android android:bool/config_sms_capable)" != true ] && echo "" > "$SIM_DIR/role_holder";;
     enable)
         echo "enable" >> "$SIM_DIR/pm_state_mutations"
         echo 1 > "$SIM_DIR/app_enabled"
@@ -398,6 +399,10 @@ sub=$1; shift
 case "$sub" in
     role)
         [ -f "$SIM_DIR/dumpsys_role_fail" ] && exit 124
+        if [ -f "$SIM_DIR/dumpsys_role_fail_until" ]; then
+            c=$(cat "$SIM_DIR/role_polls" 2>/dev/null || echo 0); c=$((c + 1)); echo "$c" > "$SIM_DIR/role_polls"
+            [ "$c" -le "$(cat "$SIM_DIR/dumpsys_role_fail_until")" ] && exit 124
+        fi
         if [ -f "$SIM_DIR/raw_dumpsys_role" ]; then cat "$SIM_DIR/raw_dumpsys_role"; exit 0; fi
         h=$(cat "$SIM_DIR/role_holder" 2>/dev/null || true)
         if [ -f "$SIM_DIR/role_absent_from_registry" ] && [ -z "$h" ]; then
@@ -418,6 +423,7 @@ case "$sub" in
             services)
                 [ -f "$SIM_DIR/dumpsys_scroot_fail" ] && exit 1
                 c=$(cat "$SIM_DIR/scroot_polls" 2>/dev/null || echo 0); c=$((c + 1)); echo "$c" > "$SIM_DIR/scroot_polls"
+                if [ -f "$SIM_DIR/dumpsys_scroot_fail_until" ] && [ "$c" -le "$(cat "$SIM_DIR/dumpsys_scroot_fail_until")" ]; then exit 124; fi
                 need=$(cat "$SIM_DIR/scroot_busy_polls" 2>/dev/null || echo 0)
                 if [ "$c" -le "$need" ]; then
                     printf '  * ServiceRecord{123 u0 com.scr01.scroot/.AutoRootService}\n'
