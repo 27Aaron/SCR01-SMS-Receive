@@ -1,6 +1,6 @@
 id=scr01_sms_receive
 name=SCR01 SMS Receive
-version=0.2.0
-versionCode=4
+version=0.2.1
+versionCode=5
 author=Aaron / Earrmouth
 description=Adds SMS send and receive to the SCR01 (SCR01KDU1AVK2).

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-23
+
+### 🐛 Fixed
+- Parse braced empty `android.app.role.SMS` entries when `holders=` is omitted early in boot before the capability overlay is bound.
+
 ## [0.2.0] - 2026-12-23
 
 ### 🔄 Changed
@@ -36,7 +41,8 @@
 - Configure a SIM-following IMS APN and enable VoLTE/SMSoIP switches on a best-effort basis.
 - Journal runtime state changes for full rollback (`rollback.sh`) and clean uninstallation.
 
-[Unreleased]: https://github.com/27Aaron/SCR01-SMS-Receive/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/27Aaron/SCR01-SMS-Receive/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/27Aaron/SCR01-SMS-Receive/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/27Aaron/SCR01-SMS-Receive/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/27Aaron/SCR01-SMS-Receive/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/27Aaron/SCR01-SMS-Receive/compare/v0.1.0...v0.1.1

@@ -30,6 +30,7 @@ role() {
     /user_id=|userId=/ { if(a) b=1; u=($0~/(user_id|userId)=0([^0-9]|$)/); u0=u0||u; a=0 }
     u && /name=/ { if(a) b=1; if($0~/name=android\.app\.role\.SMS([^A-Za-z0-9_.]|$)/){a=1; n++} }
     u && a && /holders=/ { sub(/^.*holders=/,""); gsub(/[\[\]{}[:space:]]/,""); v=$0; a=0 }
+    u && a && /^[[:space:]]*\}/ { a=0 }
     END { if(!u0||b||a||n>1) exit 1; if(v=="") print "null"; else if(v==app) print v; else exit 1 }'
 }
 app_enabled() { out=$(run dumpsys package "$APP") && printf '%s\n' "$out" | awk '/User 0:/{for(i=1;i<=NF;i++)if($i~/^enabled=[0-4]$/){print substr($i,9);n++}}END{if(n!=1)exit 1}'; }

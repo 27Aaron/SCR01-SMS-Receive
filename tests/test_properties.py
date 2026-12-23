@@ -404,8 +404,8 @@ def test_prop_inv03_inv06_sim_swap_recoverability_and_apn_cleanup(sim1: str, sim
     dumpsys_fails=st.booleans(),
     include_user0=st.booleans(),
     include_user10_foreign=st.booleans(),
-    sms_state=st.sampled_from(["absent", "empty", "fossify", "foreign", "truncated_eof", "missing_holders_bleed"]),
-    next_role_holder=st.sampled_from(["", APP, "com.samsung.android.dialer"]),
+    sms_state=st.sampled_from(["absent", "empty", "braced_omitted_holders", "fossify", "braced_fossify", "foreign", "truncated_eof", "missing_holders_bleed"]),
+    next_role_holder=st.sampled_from(["", APP, "bitpit.launcher", "com.samsung.android.dialer"]),
 )
 def test_prop_inv07_role_parser_fuzzing(
     dumpsys_fails: bool,
@@ -414,7 +414,7 @@ def test_prop_inv07_role_parser_fuzzing(
     sms_state: str,
     next_role_holder: str,
 ) -> None:
-    """Fuzz `role()` against timeouts, missing User 0, multi-user sections, truncated SMS blocks, and adjacent role bleed."""
+    """Fuzz `role()` against timeouts, missing User 0, Samsung braced empty role blocks, truncated blocks, and adjacent role bleed."""
     with AndroidSim() as sim:
         lines: list[str] = []
         if include_user10_foreign:
@@ -423,25 +423,39 @@ def test_prop_inv07_role_parser_fuzzing(
             lines.append("user_id=0")
             if sms_state == "empty":
                 lines += ["  name=android.app.role.SMS", "  holders=[]"]
+            elif sms_state == "braced_omitted_holders":
+                lines += [
+                    "  roles=[",
+                    "    {",
+                    "      name=android.app.role.SMS",
+                    "    }",
+                    "    {",
+                    "      name=android.app.role.HOME",
+                    f"      holders={next_role_holder}",
+                    "    }",
+                    "  ]",
+                ]
             elif sms_state == "fossify":
                 lines += ["  name=android.app.role.SMS", f"  holders=[{APP}]"]
+            elif sms_state == "braced_fossify":
+                lines += ["  {", "    name=android.app.role.SMS", f"    holders={APP}", "  }"]
             elif sms_state == "foreign":
                 lines += ["  name=android.app.role.SMS", "  holders=[com.google.android.apps.messaging]"]
             elif sms_state == "truncated_eof":
-                lines += ["  name=android.app.role.SMS"]
+                lines += ["  {", "    name=android.app.role.SMS"]
             elif sms_state == "missing_holders_bleed":
                 lines += ["  name=android.app.role.SMS", "  name=android.app.role.DIALER", f"  holders=[{next_role_holder}]"]
-            if sms_state not in ("truncated_eof", "missing_holders_bleed"):
+            if sms_state not in ("truncated_eof", "missing_holders_bleed", "braced_omitted_holders"):
                 lines += ["  name=android.app.role.DIALER", f"  holders=[{next_role_holder}]"]
         (sim.sim / "raw_dumpsys_role").write_text("\n".join(lines) + "\n")
         if dumpsys_fails:
             (sim.sim / "dumpsys_role_fail").write_text("1")
 
         res = sim.run_func("role")
-        if not dumpsys_fails and include_user0 and sms_state in ("absent", "empty"):
+        if not dumpsys_fails and include_user0 and sms_state in ("absent", "empty", "braced_omitted_holders"):
             assert res.returncode == 0
             assert res.stdout.strip() == "null"
-        elif not dumpsys_fails and include_user0 and sms_state == "fossify":
+        elif not dumpsys_fails and include_user0 and sms_state in ("fossify", "braced_fossify"):
             assert res.returncode == 0
             assert res.stdout.strip() == APP
         else:

@@ -1,78 +1,96 @@
-# SCR01 SMS Receive
+<h3 align="center">SCR01 SMS Receive</h3>
 
-一个精简的 KernelSU 模块：让 SCR01 恢复短信收发。
+<p align="center">
+  <img src="https://raw.githubusercontent.com/27Aaron/27Aaron/main/assets/dividers/laser.svg" width="520" alt="" />
+</p>
 
-[English](README.md) · 简体中文 · [日本語](README_ja.md) · [한국어](README_ko.md)
+<p align="center">
+  <a href="#环境要求"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/Samsung-SCR01-F29A94?style=for-the-badge&logo=samsung&logoColor=7FB8DF&labelColor=1B1B1D" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/Samsung-SCR01-CE514F?style=for-the-badge&logo=samsung&logoColor=3D7AA3&labelColor=F7F2EE" /><img alt="Samsung SCR01" src="https://img.shields.io/badge/Samsung-SCR01-F29A94?style=for-the-badge&logo=samsung&logoColor=7FB8DF&labelColor=1B1B1D" /></picture></a>
+  <a href="module.prop"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/KernelSU-Module-F29A94?style=for-the-badge&logo=linux&logoColor=F2C478&labelColor=1B1B1D" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/KernelSU-Module-CE514F?style=for-the-badge&logo=linux&logoColor=B8781C&labelColor=F7F2EE" /><img alt="KernelSU Module" src="https://img.shields.io/badge/KernelSU-Module-F29A94?style=for-the-badge&logo=linux&logoColor=F2C478&labelColor=1B1B1D" /></picture></a>
+  <a href="https://github.com/27Aaron/SCR01-SMS-Receive/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/v/release/27Aaron/SCR01-SMS-Receive?style=for-the-badge&logo=github&label=Release&logoColor=C2A2E8&labelColor=1B1B1D&color=F29A94" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/github/v/release/27Aaron/SCR01-SMS-Receive?style=for-the-badge&logo=github&label=Release&logoColor=7D5EA0&labelColor=F7F2EE&color=CE514F" /><img alt="Latest Release" src="https://img.shields.io/github/v/release/27Aaron/SCR01-SMS-Receive?style=for-the-badge&logo=github&label=Release&logoColor=C2A2E8&labelColor=1B1B1D&color=F29A94" /></picture></a>
+  <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/License-MIT-F29A94?style=for-the-badge&logo=opensourceinitiative&logoColor=8BC799&labelColor=1B1B1D" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/License-MIT-CE514F?style=for-the-badge&logo=opensourceinitiative&logoColor=3D8051&labelColor=F7F2EE" /><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-F29A94?style=for-the-badge&logo=opensourceinitiative&logoColor=8BC799&labelColor=1B1B1D" /></picture></a>
+</p>
 
-## 适用条件
+<p align="center">
+  <a href="README.md">English</a> · 简体中文 · <a href="README_ja.md">日本語</a> · <a href="README_ko.md">한국어</a>
+</p>
+
+## 概览
+
+面向 **Samsung Galaxy 5G Mobile Wi-Fi（`SCR01` / `SM-H412J`，固件 `SCR01KDU1AVK2`）** 的 KernelSU 短信收发恢复模块。
+
+- **能力覆盖：** 出厂固件将 `config_sms_capable` 设为 `false`，导致系统不存在 `android.app.role.SMS` 角色且短信应用无法启动；模块在运行时绑定派生的 Cinnamon 主题覆盖打开短信能力，不改动任何分区（系统强调色会变为 Cinnamon）。
+- **Fossify 与角色引导：** 仅在未安装时从官方 Release 拉取 [Fossify Messages](https://github.com/FossifyOrg/Messages)（固定 URL 并在安装前后双重校验 SHA-256，已有副本绝不覆盖），引导授予 `android.app.role.SMS`，并在桌面就绪后重启一次 `com.android.phone` 刷新收信缓存（兼容原厂、第三方及息屏桌面）。
+- **随卡 IMS 与 Surfing 旁路：** 尽力而为配置跟随当前 SIM 卡的 IMS APN 与 `volte`/`smsip` 开关（失败不阻断）；当 Surfing 已安装时，在其四条本机 TPROXY/DNS 链首维持 `UID 1000` 的 `RETURN` 规则，跨服务重建与管理器开关自动恢复。
+- **状态日志与完整回退：** 修改前在 `/data/adb/scr01_sms_receive_state`（`0700`）逐项记录基线；异常仅记日志并在下次开机重试，执行 [`rollback.sh`](rollback.sh) 即可按基线完整还原。
+
+## 环境要求
 
 | 项目 | 要求 |
-| --- | --- |
+|---|---|
 | 设备 | Samsung SCR-01 / SM-H412J |
-| 固件 | `SCR01KDU1AVK2` 精确匹配（脚本硬校验，不符即拒绝运行） |
+| 固件 | `SCR01KDU1AVK2` 精确匹配（所有脚本硬校验，不符即退出） |
 | Android | 11 |
-| Root | 必须已 Root；未 Root 可先用 [SCRoot](https://github.com/hackintoanetwork/SCRoot) 一键提权 |
-| SIM | 任意运营商，IMS APN 跟随实际插入的 SIM |
-
-需 `/data/adb/ksu/bin/busybox` 可用（SCRoot / KernelSU-Next 环境自带）。
-
-## 原理
-
-出厂固件把 `config_sms_capable` 置为 false，短信角色因此在系统中不存在，任何短信应用都无法启动。模块在每次开机后自动完成：
-
-1. 确保 Fossify Messages 已安装——缺失时从官方 Release 下载（固定 URL + SHA256 校验），已装的副本永不替换；
-2. 借三星自有的主题覆盖通道把短信能力重新打开；
-3. 引导 SMS 角色并授予 Fossify；
-4. 重启一次电话进程刷新收信缓存，并配置 IMS APN 与 volte/smsip 开关（尽力而为，失败不阻断）；
-5. 若 Surfing 已安装且未关闭，在它的四条本机代理/DNS 链首插入 system UID 1000 的 RETURN，避免 IMS 注册被 TPROXY 接管。Surfing 每次重启服务都会重建链，因此开机后持续盯着这四条链，重建后几秒内补回；Surfing 被关闭或卸载即停止，回退时按注释删除。该例外覆盖 UID 1000 的全部流量，不只 IMS。
-
-失败只记日志，下次开机自动重试。所有改动均为运行时状态并逐项记录，不修改任何分区，`rollback.sh` 可完整还原。唯一可见副作用是系统强调色变为 Cinnamon。
+| Root | 必须已 Root；未 Root 可用 [SCRoot](https://github.com/hackintoanetwork/SCRoot) 一键提权 |
+| BusyBox | `/data/adb/ksu/bin/busybox`（SCRoot / KernelSU-Next 环境自带） |
+| SIM | 任意运营商，自有 IMS APN 自动跟随插入的 SIM 卡 |
 
 ## 安装
 
+从 [Releases](https://github.com/27Aaron/SCR01-SMS-Receive/releases/latest) 下载模块压缩包并通过 `ksud` 刷入：
+
 ```sh
-adb push SCR01-SMS-Receive-v0.2.0.zip /data/local/tmp/
-adb shell "su -c 'ksud module install /data/local/tmp/SCR01-SMS-Receive-v0.2.0.zip'"
+adb push SCR01-SMS-Receive-v0.2.1.zip /data/local/tmp/
+adb shell "su -c 'ksud module install /data/local/tmp/SCR01-SMS-Receive-v0.2.1.zip'"
 adb reboot
 ```
 
-重启后等待 2-3 分钟生效，`/data/adb/scr01_sms_receive_state/run.log` 出现 `Active:` 即成功。
-
-## 已知限制
-
-- 每次重启后约有 2-3 分钟激活窗口，期间发送可能报"无服务"，等待即可。
-- 发送依赖 IMS 注册（接收不受影响）；若 5G 配置异常导致 IMS 注册不上，重跑附录流程并重启即可恢复。
-- 每开机电话进程重启一次，移动数据或热点可能闪断几秒。
-- 开启 volte 不代表语音通话可用。
-- 换卡前先回退。
+重启后等待约 1 至 2 分钟完成 SCRoot 提权恢复与 IMS 注册，`/data/adb/scr01_sms_receive_state/run.log` 出现 `Active:` 即表示激活成功。
 
 ## 回退与卸载
 
 ```sh
-# 还原全部改动（角色、开关、APN、overlay、绑定），模块保留
+# 还原角色、开关、APN、overlay、挂载绑定与 Surfing 规则；模块本身保留
 adb shell "su -c '/data/adb/ksu/bin/busybox sh /data/adb/modules/scr01_sms_receive/rollback.sh'"
-
-# 彻底移除：先回退，再到 KernelSU 管理器卸载
 ```
 
-回退后重启一次清理电话进程缓存；状态目录有意保留供核查，确认无误后可手动删除。
+如需彻底移除：先运行 `rollback.sh`，再到 KernelSU 管理器卸载模块并重启一次以清理电话进程缓存。状态目录 `/data/adb/scr01_sms_receive_state` 会保留供核查，确认无误后可手动删除。
 
-## 附录：开启 5G（三星工程模式）
+## 已知限制
 
-设备默认只驻 4G；以下流程在调制解调器层开启 5G（含 SA），重启后生效：
+- 重启后约 1 至 2 分钟的激活窗口内，IMS 尚未完成注册前发送短信可能提示“无服务”，等待就绪即可。
+- 发送短信依赖 IMS 注册（接收短信不受影响）；若调制解调器 5G 状态异常导致 IMS 无法注册，按下方工程模式步骤重设并重启即可恢复。
+- 每次开机会重启一次 `com.android.phone`，移动数据或热点可能闪断数秒。
+- 开启 `volte` 开关仅用于承载 IMS 短信通道，不代表语音通话可用。
+- 更换 SIM 卡前请先执行 `rollback.sh` 回退。
 
-1. 设置 → 关于 → 状态 → 手机号码，**快速连续点击 10 次**，进入 DRParser Mode；
-2. 依次输入 `*#0011#`，进入 Service Mode；
-3. 点击右上角菜单 → 点击一次 Back → 再点击 Key input；
-4. 输入大写 `Q` 并确认，等待约一分钟进入主菜单；
-5. 依次进入 `[2] UE SETTING & INFO` → `[1] SETTING` → `[1] PROTOCOL` → `[9] NR` → `[2] allow list control` → `[2] allow list off`（显示 APLY success）；点击右上角菜单，点击两次 Back 回到上层目录；
-6. 进入 `[1] nr5g sa/nsa mode control` → `[1] sa/nsa enable`，按提示重启设备。
+## 目录结构
 
-默认九宫格输入大写 Q 的方法：点输入法左下角地球图标切到英文，点 `A/a` 切换大写，再点两次 `PQRS`。
+| 路径 | 说明 |
+|---|---|
+| [`apply.sh`](apply.sh) | 开机幂等收敛流程：Fossify 检查、overlay 绑定、SMS 角色引导、IMS 配置、电话缓存刷新 |
+| [`rollback.sh`](rollback.sh) | 运行时状态完整回退：关闭 overlay、卸载命名空间挂载、还原角色与开关、清理自有 APN 与 Surfing 规则 |
+| [`common.sh`](common.sh) | 共享状态记录、`dumpsys`/`content` 解析器、overlay 挂载启用与 Surfing 链守护 |
+| [`boot-completed.sh`](boot-completed.sh) | KernelSU 开机入口，后台拉起 `apply.sh` 与 `watch_surfing_bypass` |
+| [`payload/`](payload/) | 派生的 `AccentColorCinnamonOverlay.apk`（仅新增 `bool/config_sms_capable=true`） |
+| [`tests/`](tests/) | Z3 SMT 不变量形式化证明（`verify_invariants.py`）、Hypothesis 属性测试与性能基准 |
 
-## 来源与致谢
+## 开启 5G（工程模式）
 
-- 本模块基于 Earrmouth（https://github.com/earrmouth ）分享的 SCR01 短信模块精简而来
-- Fossify Messages：<https://github.com/FossifyOrg/Messages>（GPL-3.0，由官方 Release 分发）
-- Root 环境：[SCRoot](https://github.com/hackintoanetwork/SCRoot) / KernelSU-Next，由设备环境提供；本模块不含任何 root 组件。
-- overlay 候选派生自本固件自带的主题覆盖，仅新增 `bool/config_sms_capable=true`；其余权利归相应权利人所有。
+设备默认仅驻留 4G。通过三星工程模式可在调制解调器层开启 5G（含 NR SA），重启后生效：
+
+1. 进入 **设置 → 关于 → 状态 → 手机号码**，**快速连续点击 10 次**进入 DRParser Mode。
+2. 输入 `*#0011#` 进入 Service Mode。
+3. 点击右上角菜单 → 点击一次 **Back** → 点击 **Key input**。
+4. 输入大写 `Q` 并确认，等待约 1 分钟进入主菜单。
+5. 依次选择 `[2] UE SETTING & INFO` → `[1] SETTING` → `[1] PROTOCOL` → `[9] NR` → `[2] allow list control` → `[2] allow list off`（显示 `APLY success`）；点击右上角菜单，连按两次 **Back** 返回上级。
+6. 选择 `[1] nr5g sa/nsa mode control` → `[1] sa/nsa enable`，按提示重启设备。
+
+默认九宫格输入法打出大写 `Q`：点左下角地球图标切换到英文，点 `A/a` 切为大写，再连点两次 `PQRS`。
+
+## 参考与致谢
+
+- [earrmouth](https://github.com/earrmouth)（本项目在其分享的 SCR01 短信模块基础上精简与加固）
+- [FossifyOrg/Messages](https://github.com/FossifyOrg/Messages)（GPL-3.0，缺失时由官方 GitHub Release 分发）
+- [hackintoanetwork/SCRoot](https://github.com/hackintoanetwork/SCRoot) 与 KernelSU-Next（设备端 Root 环境，本仓库不含任何 Root 组件）
+- Overlay 载荷派生自 `SCR01KDU1AVK2` 原厂 Cinnamon 主题覆盖（仅新增 `bool/config_sms_capable=true`）；模块脚本采用 [MIT 协议](LICENSE) 开源。
